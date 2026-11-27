@@ -7,6 +7,7 @@ on:
       - .github/workflows/voice-check.yml
       - scripts/analyze_voice.py
       - video_url.txt
+      - input/**
 
 permissions:
   contents: write
@@ -34,7 +35,15 @@ jobs:
           URL="$(head -n1 video_url.txt)"
           mkdir -p work results
           yt-dlp --skip-download --write-info-json -o "work/meta" "$URL" || true
-          yt-dlp -f "ba/b" -x --audio-format wav -o "work/audio.%(ext)s" "$URL"
+          # Prefer an audio/video file committed to input/ (YouTube often blocks
+          # GitHub's runners with a "confirm you're not a bot" page).
+          LOCAL="$(ls input/* 2>/dev/null | grep -v '/README' | head -n1 || true)"
+          if [ -n "$LOCAL" ]; then
+            echo "Using committed file: $LOCAL"
+            ffmpeg -loglevel error -y -i "$LOCAL" -vn -ac 1 -ar 44100 work/audio.wav
+          else
+            yt-dlp -f "ba/b" -x --audio-format wav -o "work/audio.%(ext)s" "$URL"
+          fi
           ls -la work
 
       - name: Analyze
