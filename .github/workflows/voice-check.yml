@@ -1,0 +1,61 @@
+name: AI voice check
+
+on:
+  push:
+    branches: [ccr-ae46ce64-9e5dv6]
+    paths:
+      - .github/workflows/voice-check.yml
+      - scripts/analyze_voice.py
+      - video_url.txt
+
+permissions:
+  contents: write
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q -U "yt-dlp[default]"
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q transformers librosa soundfile numpy faster-whisper demucs
+
+      - name: Download audio and metadata
+        run: |
+          URL="$(head -n1 video_url.txt)"
+          mkdir -p work results
+          yt-dlp --skip-download --write-info-json -o "work/meta" "$URL" || true
+          yt-dlp -f "ba/b" -x --audio-format wav -o "work/audio.%(ext)s" "$URL"
+          ls -la work
+
+      - name: Analyze
+        run: python scripts/analyze_voice.py work results
+
+      - name: Job summary
+        if: always()
+        run: cat results/report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: voice-check-results
+          path: results/
+
+      - name: Commit results to branch
+        if: always()
+        run: |
+          [ -d results ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results
+          git commit -m "Add AI voice check results" || exit 0
+          git push
